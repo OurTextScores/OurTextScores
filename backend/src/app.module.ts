@@ -20,6 +20,7 @@ import { PdmxModule } from './pdmx/pdmx.module';
 import { ChangeReviewsModule } from './change-reviews/change-reviews.module';
 import { ScannerModule } from './scanner/scanner.module';
 import { OperationsModule } from './operations/operations.module';
+import { PerformancesModule } from './performances/performances.module';
 
 @Module({
   imports: [
@@ -55,7 +56,8 @@ import { OperationsModule } from './operations/operations.module';
     LegalModule,
     PdmxModule,
     ChangeReviewsModule,
-    ScannerModule
+    ScannerModule,
+    PerformancesModule
   ]
 })
 export class AppModule {}
