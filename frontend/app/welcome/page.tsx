@@ -47,6 +47,17 @@ const platformFeatures: ShowcaseFeature[] = [
     },
   },
   {
+    id: "performances",
+    title: "Performance Comparison",
+    body: "Hear how different performers play a passage: click a note and a YouTube performance jumps there, and the score follows the video. Syncing is automatic: play a performance through once while the page listens.",
+    href: "/catalogue",
+    linkLabel: "Find a Work to Compare",
+    media: {
+      light: "/images/features/performances-light.webm",
+      dark: "/images/features/performances-dark.webm",
+    },
+  },
+  {
     id: "performer",
     title: "Performer Mode",
     body: "Perform from scores on an iPad: engraved for your screen, turned with a pedal, half-page turns, repeats, annotations and setlists, offline.",

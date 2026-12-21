@@ -32,6 +32,7 @@ describe("WelcomePage", () => {
     render(<WelcomePage />);
     const examples = [
       ["Score Editor", "Open Example in Score Editor", "/score-editor/index.html"],
+      ["Performance Comparison", "Find a Work to Compare", "/catalogue"],
       ["Performer Mode", "Learn about Performer Mode", "/performer"],
       ["Scanner", "Open Example Scan", "/scanner/ef98b123-329e-4ae7-a01f-cf15059b354b"],
       ["Catalogue", "Explore the Catalogue", "/catalogue"],

@@ -414,12 +414,29 @@ Built on OTS_WebEditor branch `claude/kind-fermat-d4ao0z` and vendored here
   test score a draft (the last two bars unanchored is a third of it).
 - `smoke/e2e/performances.spec.cjs`: the page, the `audio=off` player and the
   API's auth, without YouTube (adding a performance calls oEmbed).
-- Not yet: a person on a real YouTube video with real tab capture, Firefox and
-  Safari (microphone only), long performances in the browser.
+- Real YouTube, real tab capture (2026-12-21, headed Chromium under Xvfb with
+  `--auto-accept-this-tab-capture`; headless Chromium refuses tab capture):
+  Yo-Yo Ma's official Prélude video (`1prweT95Mo0`) against the Mutopia
+  edition of BWV 1007. The page embedded the video, the tab audio was heard
+  and aligned in the worker. From the test machine's datacenter IP, YouTube
+  stopped streaming after 45–60 s (player error 5, even after a reload), so
+  only the first 41 s could be captured. Against a bars 1–8 excerpt that gave
+  anchors for every bar (music from 0:09, 3.0–3.7 s a bar, end anchor at
+  0:35); those anchors are the welcome page's demo clip.
+- **Found: a partial capture against the whole score gives wrong anchors that
+  pass the threshold.** The same 41 s against all 42 bars squeezed the score
+  into 0:28–0:38 (bar 35 at 0:38) with confidences 0.52–0.63. The aligner
+  assumes the capture holds the whole score; it needs a free end on the score
+  side (or to refuse a capture much shorter than the score at any plausible
+  tempo) before partial plays are safe. The real server would keep such a sync
+  a draft (6 anchors of 42 bars), but the draft's anchors are still wrong.
+- Not yet: a full-length real capture (from a non-datacenter connection),
+  Firefox and Safari (microphone only), long performances in the browser.
 
 ### Not built yet
 
-The confidence timeline and correction (tap-along) tools; flags and admin hide
+Partial-capture handling in the aligner (above); the confidence timeline and
+correction (tap-along) tools; flags and admin hide
 in the UI (the API has hide); the periodic oEmbed availability check; sync
 reuse across sources.
 
