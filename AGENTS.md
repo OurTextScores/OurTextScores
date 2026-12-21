@@ -17,12 +17,14 @@ This file orients future agents quickly: what the project does, how it’s wired
   - IMSLP: `src/imslp/**` (metadata cache + enrichment via Python and MediaWiki API).
   - Search: `src/search/**` (MeiliSearch integration for full-text work search, auto-indexing on create/update).
   - Progress: `src/progress/**` (SSE progress channel for uploads/pipeline).
+  - Performances: `src/performances/**` (YouTube performances of a work and score-to-video syncs; see `docs/PERFORMANCE_COMPARISON_DESIGN.md`).
   - Python helpers: `backend/python/imslp_enrich.py` used by the IMSLP service.
 - `frontend/` Next.js app.
   - Works list: `app/page.tsx`.
   - Work detail: `app/works/[workId]/*` (upload new source/revision, viewers, diff preview, metadata editing, IMSLP refresh).
   - Upload flow: `app/upload/*` (select IMSLP work + file upload with SSE progress UI).
   - API client: `app/lib/api.ts`.
+  - Performance comparison: `app/works/[workId]/sources/[sourceId]/performances/*` (score player with `audio=off` beside a YouTube video; click-to-seek, follow, in-browser capture and alignment); pure logic in `app/lib/performance-sync/**` (aligner, time map, capture assembly).
 - `docker-compose.yml` Services (frontend, backend, mongo, meili, minio). Volumes under sibling dirs (`../*` from container perspective).
 - `imslp_downloader.py` Stand‑alone downloader for batch scraping + metadata (not used by backend directly).
 - `scripts/test_viewer.cjs` Quick headless check for OSMD rendering.
@@ -119,6 +121,12 @@ This file orients future agents quickly: what the project does, how it’s wired
   - `GET /api/approvals/inbox?limit=...` pending revisions awaiting approval
   - `POST /api/works/:workId/sources/:sourceId/revisions/:revisionId/approve` approve pending revision
   - `POST /api/works/:workId/sources/:sourceId/revisions/:revisionId/reject` reject pending revision
+- Performances (tag: `performances`)
+  - `GET /api/works/:workId/performances?sourceId=...` list, with each one's sync summary for the source
+  - `POST /api/works/:workId/performances` add a YouTube video (auth; oEmbed lookup, duplicates rejected)
+  - `PATCH|DELETE /api/works/:workId/performances/:performanceId` (adder or admin; `hidden` admin only)
+  - `GET|PUT /api/works/:workId/sources/:sourceId/performances/:performanceId/sync` read / save anchors (PUT auth, `baseVersion` when replacing)
+  - `GET …/sync/versions`, `POST …/sync/revert` (admin)
 - Users (tag: `users`)
   - `GET /api/users/me` current user profile (email, username, displayName, roles, notify preferences)
   - `PATCH /api/users/me` update user profile (username); validates format (3-20 chars, lowercase alphanumeric + underscores) and uniqueness
@@ -204,6 +212,7 @@ This file orients future agents quickly: what the project does, how it’s wired
   - `branch-approvals.spec.cjs` — creates an Owned branch (API), uploads a revision (API), Approvals grows, approves, revision history filter includes the branch.
   - `viewers-diff-watch.spec.cjs` — OSMD/PDF viewers render; diff UI or direct textdiff API returns content; Watch toggle works.
   - `username-profile.spec.cjs` — user sets username in settings, sees success feedback, username appears in revision badges; validates uniqueness and format.
+  - `performances.spec.cjs` — performances page opens with the `audio=off` player; performances API read side and auth (no YouTube calls).
   - `mscz-artifact.spec.cjs` — uploads `.mscz` file and verifies MSCZ artifact is stored and downloadable with binary integrity; verifies `.mxl` uploads do NOT create MSCZ artifacts (negative test).
 
 ### CI (Docker + Playwright)
@@ -242,6 +251,7 @@ This file orients future agents quickly: what the project does, how it’s wired
 - **Storage (MinIO)**: Three bucket patterns (raw, derivatives, auxiliary) with auto-creation, checksums, content-type handling
 - **Health & Diagnostics**: Health check endpoints, email connectivity diagnostics (`/api/diagnostics/email`)
 - **API Documentation**: Comprehensive Swagger/OpenAPI documentation via `@nestjs/swagger` decorators; 54 endpoints documented across 12 tags (uploads, derivatives, diffs, search, approvals, auth, branches, health, imslp, users, watches, works); interactive API explorer at `/api-docs`
+- **Performance comparison** (Phase 1, 2026-12): per-source page pairing the score player (`audio=off`) with YouTube performances; click a note to seek the video, the score follows the video; automatic sync by capturing tab or microphone audio in the browser and aligning it to the score's note events (Web Worker); high-confidence syncs publish immediately. Needs the vendored editor's player media-sync protocol (OTS_Web `75a932d` or later). Not yet: correction tools, flags UI, availability checks.
 - **Pagination**: List endpoints (`GET /api/works`) support `limit` and `offset` for pagination.
 
 ### ⚠️ Partially Implemented

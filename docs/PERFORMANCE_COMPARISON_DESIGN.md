@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposal, not yet built. Written 2026-12-21; decisions recorded the same day (see Decisions).
+Written 2026-12-21; decisions recorded the same day (see Decisions). Phases
+0a, 0b and the core of Phase 1 are built (see Phases and "Built so far").
 
 ## Goal
 
@@ -89,7 +90,8 @@ A sync is an ordered list of anchors, in the order the performer plays them:
 
 ```ts
 type Anchor = {
-  m: number;   // measure index in score playback order (repeats unrolled)
+  m: number;   // occurrence index: the player timeline's occurrenceIndex, a
+               // measure in playback order with repeats unrolled
   f: number;   // fraction through that measure, 0 ≤ f < 1 (usually 0: a downbeat)
   t: number;   // video time in seconds
 };
@@ -256,7 +258,9 @@ PerformanceSync {
   skips: { fromM: number; toM: number }[];   // explicit jumps (unplayed repeats, cuts)
   method: 'auto-tab' | 'auto-mic' | 'tap' | 'mixed';
   alignerVersion: string;       // re-run or re-check syncs when the aligner improves
-  status: 'draft' | 'published' | 'stale';
+  status: 'draft' | 'published';  // 'stale' is reported, not stored: revisionId ≠ the source's latest
+  occurrenceCount: number;      // occurrences in the score's playback order when made
+  version: number;              // optimistic concurrency; replaced versions go to performance_sync_versions
   coverage: number;             // 0..1, fraction of playback-order bars covered
   contributors: string[];       // userIds whose playthroughs or corrections went in
   createdBy: string;
@@ -281,6 +285,9 @@ Under the `performances` tag:
 - `PUT  /api/works/:workId/sources/:sourceId/performances/:performanceId/sync`
   (auth) saves a draft or publishes. Validation: `t` strictly increasing, `m`
   non-decreasing except across a declared skip, `0 ≤ f < 1`, at most ~5,000 anchors.
+  As built: positions (m + f) strictly increase, a skip must join consecutive
+  downbeat anchors, and the body names `baseVersion` when replacing a sync.
+- `GET  …/sync/versions` and `POST …/sync/revert { version }` (admin).
 
 Any signed-in user can add performances, contribute playthroughs and correct
 anchors. Syncs merge contributions from several people, so there is no single
@@ -297,37 +304,40 @@ The frontend talks to YouTube only through the official IFrame Player API on
 `youtube-nocookie.com`. The backend calls only oEmbed, at save time and from a
 periodic availability check.
 
-## Changes needed in OTS_WebEditor (player protocol v1, additive)
+## Changes in OTS_WebEditor (player protocol v1, additive): done
 
-These go in `OurTextScores/OTS_WebEditor`, then get vendored here as usual:
+Built on OTS_WebEditor branch `claude/kind-fermat-d4ao0z` and vendored here
+(the contract is in that repo's `docs/EMBED_CONTRACT.md`):
 
-1. **Event `seeked`**, posted when the *user* clicks the score:
-   `{ positionMs, measureIndex, measureFraction }`, where `measureIndex` is in
-   playback order. This is the gap that blocks the feature.
-2. **The measure timeline in `ready`** (or a `get-timeline` command with a
-   reply): `[{ index, measureNumber, startMs, endMs }]` in playback order, so
-   the page can convert between measures and score ms.
-3. **Command `set-cursor`** `{ positionMs }`: moves the highlight and follows
-   pages without starting audio and without echoing a `seeked` event. This
-   avoids a feedback loop between video and score. `seek` may already be close;
-   the point is that host-driven moves and user clicks must be told apart.
-4. **URL option `audio=off`**: hide the transport and never load the soundfont
-   (it saves the download too).
-5. **Command `get-note-events`**, with a reply: `[{ startMs, endMs, pitch,
-   measureIndex }]` in playback order, with repeats unrolled. This is the score
-   side of the alignment.
+1. **Event `seeked`** when the listener clicks the score or moves the slider:
+   `{ positionMs, occurrenceIndex, measureIndex, measureFraction, source }`.
+   Not sent for host `seek` or `set-cursor`.
+2. **`get-timeline`** answered by a `timeline` event: occurrences
+   `{ occurrenceIndex, measureIndex, startMs, endMs, beatsMs?, downbeat? }` in
+   playback order. It does unroll repeats and voltas: checked against the real
+   engine with a pickup, first and second endings and a tempo change.
+3. **`set-cursor`**: moves the cursor and follow without sound and without a
+   `seeked` echo.
+4. **`audio=off`**: no transport, volume, tempo, repeat, click or count-in
+   controls, no sound font download, audio commands ignored. It also pins
+   playback options to written tempo with repeats, because the listener's
+   remembered speed and repeat setting (shared with the editor through
+   localStorage) would otherwise change the timeline the sync is keyed to.
+5. **`get-note-events`** answered by `note-events`: `{ startMs, endMs, pitch,
+   occurrenceIndex, measureIndex }` from the engine's MIDI export, in the same
+   played time as the timeline (exactly equal at every occurrence start in the
+   real-engine test).
 6. Phase 2: **`selectionchange` event** for a bar range, for passage loops.
-
-To verify there: whether `playbackTimeline` already unrolls repeats and voltas
-in playback order. The whole sync model assumes it does.
 
 ## Phases
 
 - **Phase 0a, aligner accuracy test: done for solo piano** (ASAP/MAESTRO;
   see `docs/PERFORMANCE_SYNC_ACCURACY.md`). Still open: other instruments
   (MusicNet), a real microphone playthrough, and skipped repeats.
-- **Phase 0b, OTS_WebEditor:** the protocol additions above, then vendor them.
-- **Phase 1, core loop:** backend models, API and tests. The performances page
+- **Phase 0b, OTS_WebEditor: done** (above), vendored at OTS_Web `75a932d`.
+  Re-vendor from that repo's main once its branch merges.
+- **Phase 1, core loop: built, except the confidence timeline and correction
+  tools** (see "Built so far"). Planned: backend models, API and tests. The performances page
   with dropdown, click-to-seek and follow cursor. The add-a-video form. The
   in-browser capture and alignment flow, with the confidence timeline and
   correction tools. The time-map module with unit tests. A smoke test with a
@@ -341,6 +351,77 @@ in playback order. The whole sync model assumes it does.
   military bands) to fill the catalogue. Seeding from published beat-time data
   (the CHARM Mazurka Project; licence to be confirmed). Sync reuse across
   sources by bar number.
+
+## Built so far (Phase 1)
+
+- **Backend** `backend/src/performances/`: the models and API above. Coverage
+  is computed on the server from the anchors and the occurrence count the
+  client reports: an occurrence counts when anchor pairs no more than four
+  occurrences apart span at least half of it, or a skip declares it unplayed.
+  Automatic syncs publish at coverage ≥ 0.9; an automatic save that would be a
+  draft cannot replace a published sync; a person's taps or corrections
+  publish when asked. Saves name the version they replace (409 otherwise);
+  replaced versions are kept, and admins can list and revert them. A sync made
+  against an older source revision is reported `stale` and still used; one
+  whose occurrence count no longer matches the score is not used.
+- **Page** `/works/:workId/sources/:sourceId/performances`, linked from each
+  source card that has a canonical score: the `audio=off` player, the YouTube
+  player (IFrame API, youtube-nocookie.com), the performance dropdown with
+  sync status, `?p=` deep links, the add form, click-to-seek (a repeated bar
+  takes the pass nearest the video's current time) and the follow cursor.
+- **Capture and alignment** in the browser: tab audio (Chrome, Edge) or the
+  microphone; an AudioWorklet feeds mono blocks; each block is stamped with
+  video time; the aligner runs in a Web Worker; the anchors are saved with
+  `publish: true` and the server decides.
+- **Video clock.** The IFrame API's `getCurrentTime()` returns the value of
+  the player's last status message, which can be a few hundred ms old. Video
+  time is read as the last reported value plus the wall time since it changed,
+  both for stamping captured audio and for the follow cursor. Captured audio
+  is grouped into runs with one clock offset (a pause or seek starts a new
+  run), each placed at its median offset, so pausing and seeking while
+  listening are fine.
+- **Anchor rule.** A bar's start is anchored only when that bar is trusted,
+  as measured in the accuracy test. A first version also anchored a boundary
+  when only the bar before it was trusted; on the held-out data that doubled
+  the anchors more than 300 ms out (1.3% to 2.6–3.0%), so it was dropped.
+  First and last bars are weaker than the rest, because subsequence DTW's free
+  start and end can begin late and squash a decaying final chord: of held-out
+  first bars that passed the threshold, 5–8% were more than 300 ms out (1%
+  elsewhere), and last bars mostly fail the threshold. So the score's first
+  anchor also needs the second bar trusted. A cleaner fix belongs in the
+  aligner (end handling), with a rerun of the accuracy test.
+
+### Testing
+
+- Unit tests: backend URL parsing, sync rules, oEmbed and service (jest, mocked
+  models); frontend time map, video clock, capture assembler, anchor rule and
+  player-host messaging. The backend service also ran once against a real
+  in-memory MongoDB 7 (the repo has no mongodb-memory-server dependency, so
+  that run is not committed).
+- OTS_WebEditor: unit tests for the protocol, and a Playwright test against
+  the real engine (`tests/player-media-sync.spec.ts`).
+- In a real browser against the production build, with a fake backend and a
+  stand-in YouTube player whose clock reports in 250 ms steps: click to seek
+  (including both passes of a repeat), follow while paused and playing, no
+  echo, switching performances, adding one. And the whole microphone path
+  with Chromium's fake microphone playing a synthetic performance (1 s
+  lead-in, 1.5× slower than written): anchors for bars 1–5 sat within ±3 ms of
+  one constant offset (spread 21 ms in the final run); the first bar's anchor
+  was 0.31 s late (the free-start weakness above), and the squashed last bar
+  was correctly left unanchored. The scripts are in `scripts/performance-e2e/`
+  (manual: they need a production build and Chromium). Their fake backend
+  answers every save as published; the real server would make that 6-bar
+  test score a draft (the last two bars unanchored is a third of it).
+- `smoke/e2e/performances.spec.cjs`: the page, the `audio=off` player and the
+  API's auth, without YouTube (adding a performance calls oEmbed).
+- Not yet: a person on a real YouTube video with real tab capture, Firefox and
+  Safari (microphone only), long performances in the browser.
+
+### Not built yet
+
+The confidence timeline and correction (tap-along) tools; flags and admin hide
+in the UI (the API has hide); the periodic oEmbed availability check; sync
+reuse across sources.
 
 ## Decisions (2026-12-21)
 

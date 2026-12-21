@@ -721,6 +721,17 @@ export default function SourceCard({
                             Perform
                         </button>
                     )}
+                    {source.derivatives?.canonicalXml && (
+                        <Link
+                            href={`/works/${encodeURIComponent(workId)}/sources/${encodeURIComponent(source.sourceId)}/performances`}
+                            data-testid="source-performances-link"
+                            title="Compare YouTube performances of this work against this score"
+                            className="rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        >
+                            <span aria-hidden="true">▶ </span>
+                            Performances
+                        </Link>
+                    )}
                     {hasDownloads && (
                         <details className="relative">
                             <summary className="cursor-pointer list-none rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
