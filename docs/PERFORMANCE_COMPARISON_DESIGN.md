@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposal, not yet built. Written 2026-12-21; sync approach decided the same day (in-browser automatic alignment).
+Proposal, not yet built. Written 2026-12-21; decisions recorded the same day (see Decisions).
 
 ## Goal
 
@@ -161,8 +161,9 @@ The video plays in the official IFrame player as usual. When a user agrees to
 **Legal note.** YouTube's terms allow use only as "specifically permitted by
 the Service". Tab capture of the embed is not listed, so it is a grey area.
 Microphone capture is closer to a person listening. We store no audio, only
-timings, but get a legal review before launch. If the review goes against tab
-capture, ship microphone only.
+timings. The legal review is deferred (decision of 2026-12-21), so tab capture
+ships as designed. If a later review goes against it, turning tab capture off
+leaves microphone capture working unchanged.
 
 #### Clocking: audio frames carry video time
 
@@ -299,9 +300,16 @@ Under the `performances` tag:
   (auth) saves a draft or publishes. Validation: `t` strictly increasing, `m`
   non-decreasing except across a declared skip, `0 ≤ f < 1`, at most ~5,000 anchors.
 
-Whoever created a sync, and admins, can edit it. In v1 others can't edit it,
-but they can flag it. A proposal/review flow like Change Review can come later
-if crowd edits turn out to be wanted.
+Any signed-in user can add performances, contribute playthroughs and correct
+anchors. Syncs merge contributions from several people, so there is no single
+owner. Every save keeps the previous anchor set as a version, so an admin can
+revert a bad edit. Anyone signed in can flag a performance or sync; admins can
+hide either.
+
+Publishing: once an automatic sync's coverage and confidence pass the
+thresholds, it is published with no human check. Below them it stays a draft.
+Drafts appear in the dropdown as "partly synced", and anyone can improve one
+with another playthrough or with corrections.
 
 The frontend talks to YouTube only through the official IFrame Player API on
 `youtube-nocookie.com`. The backend calls only oEmbed, at save time and from a
@@ -352,15 +360,18 @@ in playback order. The whole sync model assumes it does.
   (the CHARM Mazurka Project; licence to be confirmed). Sync reuse across
   sources by bar number.
 
+## Decisions (2026-12-21)
+
+1. **Legal review of tab-audio capture: deferred.** Tab capture ships as
+   designed, with the microphone as the fallback.
+2. **High-confidence automatic syncs publish immediately.** Low-confidence
+   ones stay drafts until improved.
+3. **Any signed-in user** may add performances and contribute or correct syncs.
+   Moderation is by flags, admin hide, and version revert.
+4. **It's a separate page.** The inline score preview on the work page stays
+   as it is, and the source card links to the performances page.
+
 ## Open questions
 
-1. Who may add videos and syncs: any signed-in user, or a trusted role?
-   Open contribution scales better, but it needs the hide/flag moderation above.
-2. Should a sync carry a `published` vs `draft` distinction from day one, or is
-   every save public?
-3. Legal review of tab-audio capture of the YouTube embed. If it is not
-   acceptable, v1 ships with microphone capture only.
-4. Should a high-confidence automatic sync publish at once, or wait for a
-   second playthrough or a human check?
-5. Should this page replace the inline score preview as the main study
-   surface for a source, or stay a separate mode?
+1. The exact confidence and coverage thresholds for publishing. These come
+   from the Phase 0a accuracy test.
