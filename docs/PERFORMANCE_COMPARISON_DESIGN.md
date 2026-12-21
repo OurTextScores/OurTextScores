@@ -341,9 +341,9 @@ in playback order. The whole sync model assumes it does.
 
 ## Phases
 
-- **Phase 0a, aligner accuracy test:** the standalone aligner, measured on
-  MusicNet, directly and through a speaker and microphone. This decides
-  whether the design holds before any UI is built.
+- **Phase 0a, aligner accuracy test: done for solo piano** (ASAP/MAESTRO;
+  see `docs/PERFORMANCE_SYNC_ACCURACY.md`). Still open: other instruments
+  (MusicNet), a real microphone playthrough, and skipped repeats.
 - **Phase 0b, OTS_WebEditor:** the protocol additions above, then vendor them.
 - **Phase 1, core loop:** backend models, API and tests. The performances page
   with dropdown, click-to-seek and follow cursor. The add-a-video form. The
@@ -370,8 +370,15 @@ in playback order. The whole sync model assumes it does.
    Moderation is by flags, admin hide, and version revert.
 4. **It's a separate page.** The inline score preview on the work page stays
    as it is, and the source card links to the performances page.
+5. **Publishing threshold (from the Phase 0a accuracy test):** a bar is
+   published automatically when its confidence score (mean path cost +
+   |ln local tempo ratio|) is at most 0.9. On held-out solo piano that
+   publishes 85–88% of bars with 1.2–1.4% off by more than 300 ms. See
+   `docs/PERFORMANCE_SYNC_ACCURACY.md`.
 
 ## Open questions
 
-1. The exact confidence and coverage thresholds for publishing. These come
-   from the Phase 0a accuracy test.
+1. The coverage cut-off for calling a whole performance "synced" (90% of bars
+   at confidence score ≤ 0.9 is the proposed start).
+2. Accuracy on instruments other than piano, and through a real microphone
+   (see the limits in `docs/PERFORMANCE_SYNC_ACCURACY.md`).
