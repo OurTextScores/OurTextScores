@@ -93,8 +93,7 @@ def mic(x):
 def main():
     d = sys.argv[1]
     for path in sorted(glob.glob(os.path.join(d, "*.wav"))):
-        base = os.path.basename(path)
-        if base.count(".") > 1:
+        if path.endswith((".mic.wav", ".speed150.wav")):
             continue  # already a derived condition
         stem = path[:-4]
         if not os.path.exists(stem + ".mic.wav"):

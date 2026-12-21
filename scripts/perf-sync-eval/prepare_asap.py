@@ -131,6 +131,7 @@ def main():
     ap.add_argument("--count", type=int, default=40)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--max-seconds", type=float, default=900)
+    ap.add_argument("--exclude-dir", help="skip pieces (score folders) already prepared in this directory, for a held-out set")
     args = ap.parse_args()
 
     with open(os.path.join(args.asap_dir, "metadata.csv")) as f:
@@ -139,6 +140,15 @@ def main():
         ann_json = json.load(f)
 
     rows = [r for r in rows if ann_json.get(r["midi_performance"], {}).get("score_and_performance_aligned")]
+    if args.exclude_dir:
+        used_titles = set()
+        for f in os.listdir(args.exclude_dir):
+            if f.endswith(".json"):
+                with open(os.path.join(args.exclude_dir, f)) as fh:
+                    meta = json.load(fh)
+                used_titles.add((meta["composer"], meta["title"]))
+        # Exclude by (composer, title), not folder: "17_1" and "17_1_no_repeat" are the same piece.
+        rows = [r for r in rows if (r["composer"], r["title"]) not in used_titles]
     picked = select(rows, args.count, args.seed, args.max_seconds)
     os.makedirs(args.out_dir, exist_ok=True)
 
