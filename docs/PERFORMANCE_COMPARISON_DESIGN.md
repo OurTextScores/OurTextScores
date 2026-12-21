@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposal, not yet built. Written 2026-12-21.
+Proposal, not yet built. Written 2026-12-21; sync approach decided the same day (in-browser automatic alignment).
 
 ## Goal
 
@@ -121,34 +121,110 @@ milliseconds with the player's measure timeline, and interpolates in that space.
 This lookup is a pure function, independent of the UI. It gets thorough unit
 tests (interpolation, inverse, repeats, skips, partial coverage).
 
-### Creating a sync: tap-along
+### Creating a sync: automatic alignment in the listener's browser
 
-The v1 way to make a sync is by hand, by tapping:
+Decided 2026-12-21: syncs are made automatically, by aligning the recording's
+audio against the score **in the browser of someone watching the video**.
+The audio never leaves that browser; only the resulting anchors are uploaded.
 
-1. The syncer opens "Sync this performance", plays the video, and presses
-   Space on each downbeat. The score cursor shows the bar they are expected to
-   tap next.
-2. Playback speed 0.5×–1× for accuracy. A "skip to bar…" key handles skipped
-   repeats and cuts. Tapping only at phrase starts is allowed; interpolation
-   fills the gaps less precisely.
-3. Afterwards, anchors show as ticks on a timeline under the video. They can be
-   nudged with the arrow keys or dragged, and "re-tap from here" redoes a
-   stretch.
-4. Save as draft, then publish.
+#### Options considered and rejected
 
-A 10-minute movement of about 300 bars takes one real-time pass plus fixes,
-roughly 15–20 minutes. That is acceptable for well-known recordings, which are
-the ones students want, and each sync then serves everyone.
+- **Spotify / Apple Music.** Playback is DRM-protected, so no samples are
+  available. Spotify closed Audio Analysis and previews to new apps on
+  2024-11-27. Spotify's Developer Policy also forbids syncing recordings with
+  lyrics or video, which this feature would do.
+- **Server-side capture of YouTube** (headless browser recording the embed).
+  YouTube's terms forbid automated access without prior written permission.
+  In practice it is downloading by another name. Data-centre IPs also get
+  bot-challenged, so it would be fragile, and a block could reach the site's
+  ordinary embeds.
+- **Free recording collections** (Musopen, Wikimedia Commons, US military
+  bands, UCSB cylinders). These are fine to process on the server, but they
+  hold almost none of the performances students want. They stay a possible
+  later source (see Phase 3), not the main path.
 
-### Why not automatic alignment (yet)
+#### Capturing the audio
 
-Audio-to-score alignment (DTW on chroma features of the recording against the
-synthesized score) works well. It needs the recording's audio, though, and here
-there is none: the YouTube IFrame player does not expose audio samples, and
-downloading the audio is against YouTube's Terms of Service. So automatic
-alignment is possible only for recordings we can legitimately process
-(user-uploaded or licensed audio). It is a later phase, not something to fake
-for YouTube.
+The video plays in the official IFrame player as usual. When a user agrees to
+"Help sync this performance", the page captures the audio one of two ways:
+
+1. **Tab audio** (Chrome and Edge only):
+   `getDisplayMedia({ video: true, audio: true, preferCurrentTab: true })`.
+   The user picks this tab in Chrome's share dialog. The video track is stopped
+   at once; only audio is used. Tab capture includes audio from the
+   cross-origin YouTube iframe.
+2. **Microphone** (every browser, the fallback): `getUserMedia` with echo
+   cancellation, noise suppression and auto gain turned off. It only works
+   when the video plays through speakers, not headphones. Quality is lower,
+   and the accuracy test below measures how much lower.
+
+**Legal note.** YouTube's terms allow use only as "specifically permitted by
+the Service". Tab capture of the embed is not listed, so it is a grey area.
+Microphone capture is closer to a person listening. We store no audio, only
+timings, but get a legal review before launch. If the review goes against tab
+capture, ship microphone only.
+
+#### Clocking: audio frames carry video time
+
+Capture runs on the wall clock, but anchors need **video** time. The page
+samples `player.getCurrentTime()` and the player state (via
+`requestAnimationFrame`) and gives every analysis frame the interpolated video
+time. Frames are dropped while the video time is not advancing at the
+expected rate: buffering, pauses, ads, and the moment of a seek. The user can
+therefore pause, seek, or play at 1.25–2× (YouTube keeps the pitch), and the
+frames still line up with the video. Capture latency (tens of ms) is a constant
+offset. It is estimated once per browser by playing a click through the same
+capture path, or else defaults to a measured typical value.
+
+#### Features and alignment
+
+All of this runs in an AudioWorklet plus a Web Worker, so playback is never
+disturbed:
+
+- **Recording side:** downmix and resample to 22.05 kHz, STFT with a hop of
+  about 46 ms, then 12-bin chroma plus an onset or spectral-flux channel.
+  Features are kept in memory only: 10 minutes is about 13,000 frames × 13
+  floats. Essentia.js (AGPL-3.0) is compatible with this repository's AGPL
+  licence; a small hand-written chroma is the alternative.
+- **Score side:** chroma computed directly from the score's note events
+  (pitch, start, end, in score ms, in playback order), with harmonic weighting.
+  No synthesis is needed. This needs the `get-note-events` protocol addition
+  below. Whether rendered audio from the player's synth aligns better is a
+  question for the accuracy test.
+- **While playing:** online DTW (Dixon's OLTW) moves the score cursor live, so
+  the person helping sees it working. It is shown as provisional.
+- **After the playthrough:** offline multiscale DTW with an open start and end,
+  so applause, talking and tuning before or after are ignored, over the stored
+  features. This produces the anchors that get saved.
+- **Repeats:** the score's default playback order takes all repeats.
+  Performers often skip some. When a piece has at most 4 repeat signs, align
+  against every taken/skipped combination and keep the lowest-cost one. Beyond
+  that, use jump-DTW. The chosen repeat path becomes the sync's `skips`.
+- **Output:** one anchor per bar downbeat, read off the DTW path, each with a
+  confidence from the local path cost.
+
+#### Coverage, confidence and correction
+
+- **Partial playthroughs** produce partial syncs. A later playthrough of a
+  different stretch is merged in, and where they overlap the higher-confidence
+  anchors win.
+- **Low-confidence bars** are shaded on the sync timeline under the video. The
+  tap-along tool from the earlier draft of this design remains, but only as a
+  correction tool: re-tap a stretch, or nudge single anchors with the arrow
+  keys.
+- A performance moves from "not synced" through "partly synced" to "synced"
+  as coverage and confidence pass set thresholds.
+
+#### Accuracy test before building the UI
+
+Build the aligner first as a standalone module and run it in Node on
+**MusicNet**: 330 freely licensed recordings with note-level ground truth,
+from Musopen, the Gardner Museum and the European Archive. Report the median
+and 95th-percentile onset error. Repeat the test after replaying the audio
+through a speaker into a microphone, to measure the microphone route. The
+module's API is the same one the browser worker will call, so nothing is
+thrown away. Rough targets: median under 100 ms, and 95th percentile under
+300 ms, beyond which a click lands audibly in the wrong place.
 
 ### Staleness
 
@@ -193,10 +269,13 @@ PerformanceSync {
   workId: string;
   sourceId: string;
   revisionId: string;           // source revision the anchors were made against
-  anchors: { m: number; f: number; t: number }[];
+  anchors: { m: number; f: number; t: number; c?: number }[];  // c: confidence 0..1
   skips: { fromM: number; toM: number }[];   // explicit jumps (unplayed repeats, cuts)
+  method: 'auto-tab' | 'auto-mic' | 'tap' | 'mixed';
+  alignerVersion: string;       // re-run or re-check syncs when the aligner improves
   status: 'draft' | 'published' | 'stale';
   coverage: number;             // 0..1, fraction of playback-order bars covered
+  contributors: string[];       // userIds whose playthroughs or corrections went in
   createdBy: string;
   updatedBy: string;
   updatedAt: Date;
@@ -244,24 +323,34 @@ These go in `OurTextScores/OTS_WebEditor`, then get vendored here as usual:
    the point is that host-driven moves and user clicks must be told apart.
 4. **URL option `audio=off`**: hide the transport and never load the soundfont
    (it saves the download too).
-5. Phase 2: **`selectionchange` event** for a bar range, for passage loops.
+5. **Command `get-note-events`**, with a reply: `[{ startMs, endMs, pitch,
+   measureIndex }]` in playback order, with repeats unrolled. This is the score
+   side of the alignment.
+6. Phase 2: **`selectionchange` event** for a bar range, for passage loops.
 
 To verify there: whether `playbackTimeline` already unrolls repeats and voltas
 in playback order. The whole sync model assumes it does.
 
 ## Phases
 
-- **Phase 0, OTS_WebEditor:** the protocol additions above, then vendor them.
+- **Phase 0a, aligner accuracy test:** the standalone aligner, measured on
+  MusicNet, directly and through a speaker and microphone. This decides
+  whether the design holds before any UI is built.
+- **Phase 0b, OTS_WebEditor:** the protocol additions above, then vendor them.
 - **Phase 1, core loop:** backend models, API and tests. The performances page
   with dropdown, click-to-seek and follow cursor. The add-a-video form. The
-  tap-along sync editor. The time-map module with unit tests. A smoke test with
-  a stub video provider (CI has no YouTube): add a performance, save a sync,
-  click a bar, assert the stub was seeked to the expected time.
+  in-browser capture and alignment flow, with the confidence timeline and
+  correction tools. The time-map module with unit tests. A smoke test with a
+  stub video provider and a fixed audio file standing in for capture (CI has no
+  YouTube): add a performance, run the alignment, click a bar, assert the stub
+  was seeked to the expected time.
 - **Phase 2, comparison:** passage select and loop. `[` / `]` to cycle performers
   at the same position. Deep links with `bars=`. "Not played in this performance."
 - **Phase 3, insight:** tempo-curve overlay. Two videos side by side for A/B.
-  Automatic alignment for uploaded audio. Sync reuse across sources by bar
-  number.
+  Server-side alignment of free recordings (Musopen, Wikimedia Commons, US
+  military bands) to fill the catalogue. Seeding from published beat-time data
+  (the CHARM Mazurka Project; licence to be confirmed). Sync reuse across
+  sources by bar number.
 
 ## Open questions
 
@@ -269,7 +358,9 @@ in playback order. The whole sync model assumes it does.
    Open contribution scales better, but it needs the hide/flag moderation above.
 2. Should a sync carry a `published` vs `draft` distinction from day one, or is
    every save public?
-3. YouTube only in v1, or are uploaded recordings (needed for automatic
-   alignment) wanted early?
-4. Should this page replace the inline score preview as the main study
+3. Legal review of tab-audio capture of the YouTube embed. If it is not
+   acceptable, v1 ships with microphone capture only.
+4. Should a high-confidence automatic sync publish at once, or wait for a
+   second playthrough or a human check?
+5. Should this page replace the inline score preview as the main study
    surface for a source, or stay a separate mode?
