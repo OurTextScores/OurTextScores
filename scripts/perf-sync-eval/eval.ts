@@ -32,6 +32,11 @@ const only = opt('only', '');
 const hopSec = Number(opt('hop', '0.02'));
 const windowSec = Number(opt('window', '0.1'));
 const onsetWeight = Number(opt('onset', '1'));
+const releaseMs = Number(opt('release', '200'));
+const coarseSlopeConstraint = opt('slope', '1') === '1';
+const coarseFactor = Number(opt('coarse', '8'));
+const bandRadius = Number(opt('radius', '24'));
+const coarseMaxSlope = Number(opt('maxslope', '3'));
 const outPath = opt('out', '');
 const speed = condition === 'speed150' ? 1.5 : 1;
 
@@ -100,7 +105,7 @@ for (const id of ids) {
   const t0 = performance.now();
   const feats = audioFeatures(samples, sampleRate, { hopSec, windowSec });
   const t1 = performance.now();
-  const al = alignScoreToAudio(item.notes, feats, { hopSec, windowSec, onsetWeight });
+  const al = alignScoreToAudio(item.notes, feats, { hopSec, windowSec, onsetWeight, releaseMs, coarseSlopeConstraint, coarseFactor, bandRadius, coarseMaxSlope });
   const t2 = performance.now();
 
   const beats = item.beats.filter((b) => b.kind !== 'bR');
@@ -155,7 +160,7 @@ for (let d = 0; d < 10; d++) {
 
 const summary = {
   condition,
-  params: { hopSec, windowSec, onsetWeight },
+  params: { hopSec, windowSec, onsetWeight, releaseMs, coarseSlopeConstraint, coarseFactor, bandRadius, coarseMaxSlope },
   pieces: perPiece.length,
   audioMinutes: Math.round(perPiece.reduce((s, p) => s + (p.durationSec as number), 0) / 60),
   beats: stats(allBeatErr),

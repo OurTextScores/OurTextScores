@@ -63,27 +63,44 @@ def midi_notes(path):
     return notes
 
 
-def first_onset(mid, not_before=0.0):
-    t = 0.0
+def onsets(mid):
+    out, t = [], 0.0
     for msg in mid:
         t += msg.time
-        if msg.type == "note_on" and msg.velocity > 0 and t >= not_before:
-            return t
-    return None
+        if msg.type == "note_on" and msg.velocity > 0:
+            out.append((t, msg.note))
+    return out
 
 
 def lead_in_offset(asap_perf_midi, maestro_midi_bytes, start):
     """Seconds of lead-in ASAP added before its cut of the MAESTRO performance.
 
     ASAP time 0 is documented as MAESTRO time `start`, but some cut performances
-    have 0.5 s of padding: ASAP's first note is at 0.5 s where MAESTRO's is at
-    `start`. Measured from the first note of each MIDI file.
+    are padded (for example ASAP's first note at 0.5 s where MAESTRO's is at
+    `start`). Candidate offsets come from pairing ASAP's first note with
+    same-pitch MAESTRO notes near `start`; the one under which most of ASAP's
+    first 30 notes find a same-pitch MAESTRO note within 10 ms wins.
     """
-    asap_first = first_onset(mido.MidiFile(asap_perf_midi))
-    maestro_first = first_onset(mido.MidiFile(file=io.BytesIO(maestro_midi_bytes)), max(0.0, start - 0.05))
-    if asap_first is None or maestro_first is None:
+    asap = onsets(mido.MidiFile(asap_perf_midi))[:30]
+    maestro = onsets(mido.MidiFile(file=io.BytesIO(maestro_midi_bytes)))
+    if not asap:
         return 0.0
-    return round(asap_first - (maestro_first - start), 3)
+    t0, p0 = asap[0]
+    candidates = {0.0}
+    for t, p in maestro:
+        if p == p0 and abs(t - start) < 5:
+            candidates.add(round(t0 - (t - start), 4))
+
+    def score(offset):
+        hits = 0
+        for t, p in asap:
+            target = t - offset + start
+            if any(q == p and abs(u - target) < 0.01 for u, q in maestro if abs(u - target) < 0.02):
+                hits += 1
+        return hits
+
+    best = max(sorted(candidates, key=abs), key=score)  # ties go to the smallest |offset|
+    return round(best, 3)
 
 
 def select(rows, count, seed, max_seconds):

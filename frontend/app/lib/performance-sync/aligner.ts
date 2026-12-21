@@ -33,6 +33,8 @@ export type FeatureOptions = {
   gamma?: number;
   /** Frames over which onset features decay (DLNCO-style). Default 10. */
   onsetDecayFrames?: number;
+  /** Score notes ring on after their written end with this decay time (ms). Default 200. */
+  releaseMs?: number;
 };
 
 export type FeatureSeq = {
@@ -52,6 +54,10 @@ export type AlignOptions = {
   coarseFactor?: number;
   /** Band radius around the coarse path, in fine frames. Default 24. */
   bandRadius?: number;
+  /** Limit the coarse path's local slope to [1/coarseMaxSlope, coarseMaxSlope]. Default true. */
+  coarseSlopeConstraint?: boolean;
+  /** Default 3. */
+  coarseMaxSlope?: number;
 };
 
 export type Alignment = {
@@ -132,6 +138,7 @@ function resolveFeatureOptions(opts: FeatureOptions = {}) {
     windowSec: opts.windowSec ?? 0.1,
     gamma: opts.gamma ?? 100,
     onsetDecayFrames: opts.onsetDecayFrames ?? 10,
+    releaseMs: opts.releaseMs ?? 200,
   };
 }
 
@@ -336,18 +343,27 @@ export function scoreFeatures(
   const endMs = notes.reduce((m, n) => Math.max(m, n.endMs), 0) * scale;
   const frames = Math.max(1, Math.ceil(endMs / frameMs) + 1);
   const lin = new Float32Array(frames * NPITCH);
+  const releaseFrames = Math.max(1, Math.round(o.releaseMs / frameMs));
   for (const note of notes) {
     const s = (note.startMs * scale) / frameMs;
     const e = Math.max(s + 1, (note.endMs * scale) / frameMs);
     const t0 = Math.max(0, Math.round(s));
     const t1 = Math.min(frames - 1, Math.max(t0, Math.round(e) - 1));
+    // Notes keep sounding after their written end (pedal, resonance, room), so a
+    // staccato chord followed by a rest still looks like that chord in audio.
+    const tEnd = Math.min(frames - 1, t1 + 3 * releaseFrames);
     for (const [offset, weight] of HARMONICS) {
       const p = note.pitch + offset - MIN_PITCH;
       if (p < 0 || p >= NPITCH) continue;
-      for (let t = t0; t <= t1; t++) {
-        // A gentle decay over the note, like a struck or bowed attack settling.
-        const age = (t - t0) * frameMs;
-        lin[t * NPITCH + p] += weight * Math.max(0.3, Math.exp(-age / 1500));
+      let level = 0;
+      for (let t = t0; t <= tEnd; t++) {
+        if (t <= t1) {
+          // A gentle decay over the note, like a struck or bowed attack settling.
+          level = Math.max(0.3, Math.exp(-((t - t0) * frameMs) / 1500));
+          lin[t * NPITCH + p] += weight * level;
+        } else {
+          lin[t * NPITCH + p] += weight * level * Math.exp(-(t - t1) / releaseFrames);
+        }
       }
     }
   }
@@ -495,6 +511,84 @@ function bandedSubsequenceDtw(
   return path;
 }
 
+/**
+ * Coarse global search: subsequence DTW with steps (1,1), (m,1) and (1,m) for
+ * m = 2..maxSlope, which keeps the local tempo ratio within
+ * [1/maxSlope, maxSlope] (after the global pre-scale). Without that limit the free start can skip or squash long
+ * stretches of audio whenever the features are weak for a while.
+ * Full matrix; callers keep it to a few thousand frames per side.
+ */
+function slopeConstrainedSubsequenceDtw(
+  score: FeatureSeq,
+  audio: FeatureSeq,
+  onsetWeight: number,
+  maxSlope: number,
+): Array<[number, number]> {
+  const rows = score.frames;
+  const cols = audio.frames;
+  const C = new Float32Array(rows * cols);
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) C[i * cols + j] = localCost(score, i, audio, j, onsetWeight);
+  const D = new Float32Array(rows * cols).fill(Infinity);
+  const step = new Uint8Array(rows * cols); // 0 start, 1 (1,1), m (m,1), 100+m (1,m)
+  for (let j = 0; j < cols; j++) D[j] = C[j];
+  for (let i = 1; i < rows; i++) {
+    for (let j = 1; j < cols; j++) {
+      const k = i * cols + j;
+      let best = D[k - cols - 1];
+      let st = 1;
+      // (m,1): m score frames for one audio frame; (1,m): the reverse. The cells
+      // skipped over are charged too, so every step pays for what it covers.
+      let skippedRows = 0;
+      let skippedCols = 0;
+      for (let m = 2; m <= maxSlope; m++) {
+        if (i >= m) {
+          skippedRows += C[(i - m + 1) * cols + j];
+          const v = D[(i - m) * cols + j - 1] + skippedRows;
+          if (v < best) {
+            best = v;
+            st = m; // 2..maxSlope: rows
+          }
+        }
+        if (j >= m) {
+          skippedCols += C[i * cols + j - m + 1];
+          const v = D[(i - 1) * cols + j - m] + skippedCols;
+          if (v < best) {
+            best = v;
+            st = 100 + m; // cols
+          }
+        }
+      }
+      D[k] = best + C[k];
+      step[k] = st;
+    }
+  }
+  let bestJ = 0;
+  for (let j = 1; j < cols; j++) if (D[(rows - 1) * cols + j] < D[(rows - 1) * cols + bestJ]) bestJ = j;
+  const path: Array<[number, number]> = [];
+  let i = rows - 1;
+  let j = bestJ;
+  for (;;) {
+    path.push([i, j]);
+    const st = step[i * cols + j];
+    if (st === 0 || i === 0) break;
+    if (st === 1) {
+      i--;
+      j--;
+    } else if (st < 100) {
+      for (let m = 1; m < st; m++) path.push([i - m, j]);
+      i -= st;
+      j--;
+    } else {
+      const m0 = st - 100;
+      for (let m = 1; m < m0; m++) path.push([i, j - m]);
+      i--;
+      j -= m0;
+    }
+  }
+  path.reverse();
+  return path;
+}
+
 function fullBand(rows: number, cols: number): Band {
   return { lo: new Int32Array(rows).fill(0), hi: new Int32Array(rows).fill(cols - 1) };
 }
@@ -564,12 +658,9 @@ export function alignScoreToAudio(
 
   const coarseScore = downsample(score, factor);
   const coarseAudio = downsample(audio, factor);
-  const coarsePath = bandedSubsequenceDtw(
-    coarseScore,
-    coarseAudio,
-    fullBand(coarseScore.frames, coarseAudio.frames),
-    onsetWeight,
-  );
+  const coarsePath = opts.coarseSlopeConstraint === false
+    ? bandedSubsequenceDtw(coarseScore, coarseAudio, fullBand(coarseScore.frames, coarseAudio.frames), onsetWeight)
+    : slopeConstrainedSubsequenceDtw(coarseScore, coarseAudio, onsetWeight, opts.coarseMaxSlope ?? 3);
   const band = bandAroundPath(coarsePath, factor, score.frames, audio.frames, radius);
   const path = bandedSubsequenceDtw(score, audio, band, onsetWeight);
 
