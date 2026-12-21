@@ -218,29 +218,11 @@ disturbed:
 
 #### Accuracy test before building the UI
 
-Build the aligner first as a standalone module and run it in Node on
-**MusicNet**: 330 freely licensed recordings with note-level ground truth,
-from Musopen, the Gardner Museum and the European Archive. Report the median
-and 95th-percentile onset error. Repeat the test after replaying the audio
-through a speaker into a microphone, to measure the microphone route. The
-module's API is the same one the browser worker will call, so nothing is
-thrown away. Rough targets: median under 100 ms, and 95th percentile under
-300 ms, beyond which a click lands audibly in the wrong place.
-
-### Staleness
-
-A sync records the `revisionId` it was made against. When a new revision of
-the source changes the measure count or repeat structure, the sync is marked
-**stale**: it is still shown, with a warning and a "review sync" prompt,
-instead of silently drifting. Revisions that only change notes leave the sync
-valid.
-
-### A bonus from the data
-
-Downbeat anchors are a per-bar tempo curve for the performance. Phase 3 plots
-the curves of all synced performances over the selected passage, which turns
-"how did they shape this phrase?" into a picture: who pushes forward, who
-broadens into the cadence.
+Done for solo piano; see `docs/PERFORMANCE_SYNC_ACCURACY.md`. The test used
+ASAP with MAESTRO audio rather than MusicNet: ASAP's beat annotations are
+human-checked and tied to Disklavier recordings, while MusicNet's labels were
+themselves produced by automatic alignment. MusicNet remains the next step for
+strings and winds.
 
 ## Data model (Mongo)
 
