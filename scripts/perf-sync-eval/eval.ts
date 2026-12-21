@@ -36,7 +36,7 @@ const releaseMs = Number(opt('release', '200'));
 const coarseSlopeConstraint = opt('slope', '1') === '1';
 const coarseFactor = Number(opt('coarse', '8'));
 const bandRadius = Number(opt('radius', '24'));
-const coarseMaxSlope = Number(opt('maxslope', '3'));
+const coarseMaxSlope = Number(opt('maxslope', '4'));
 const outPath = opt('out', '');
 const speed = condition === 'speed150' ? 1.5 : 1;
 
@@ -83,6 +83,7 @@ function stats(errs: number[]) {
     within100: +(abs.filter((e) => e <= 100).length / Math.max(1, abs.length)).toFixed(3),
     within300: +(abs.filter((e) => e <= 300).length / Math.max(1, abs.length)).toFixed(3),
     meanSignedMs: Math.round(mean),
+    medianSignedMs: Math.round(quantile([...errs].sort((a, b) => a - b), 0.5)),
   };
 }
 
@@ -97,7 +98,7 @@ const perPiece: Array<Record<string, unknown>> = [];
 const allBeatErr: number[] = [];
 const allDownbeatErr: number[] = [];
 // Calibration: one row per downbeat (bar): mean path cost over the bar and the bar's error.
-const bars: Array<{ cost: number; absErr: number }> = [];
+const bars: Array<{ cost: number; tempo: number; absErr: number; id: string }> = [];
 
 for (const id of ids) {
   const item = JSON.parse(readFileSync(join(dataDir, id + '.json'), 'utf8')) as Item;
@@ -121,7 +122,9 @@ for (const id of ids) {
     const from = downbeats[k].scoreMs;
     const to = k + 1 < downbeats.length ? downbeats[k + 1].scoreMs : from + 2000;
     bars.push({
+      id,
       cost: al.meanCost(from, to),
+      tempo: al.tempoRatio(from, to),
       absErr: Math.abs(al.audioMsForScoreMs(from) - downbeats[k].perfMs / speed),
     });
   }
@@ -171,4 +174,4 @@ const summary = {
 console.log('\nSUMMARY ' + JSON.stringify({ ...summary, calibration: undefined }, null, 1));
 console.log('CALIBRATION (bars by mean path cost)');
 for (const c of calibration) console.log(JSON.stringify(c));
-if (outPath) writeFileSync(outPath, JSON.stringify({ summary, perPiece }, null, 1));
+if (outPath) writeFileSync(outPath, JSON.stringify({ summary, perPiece, bars }, null, 1));

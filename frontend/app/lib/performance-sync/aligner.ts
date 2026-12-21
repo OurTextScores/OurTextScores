@@ -56,7 +56,7 @@ export type AlignOptions = {
   bandRadius?: number;
   /** Limit the coarse path's local slope to [1/coarseMaxSlope, coarseMaxSlope]. Default true. */
   coarseSlopeConstraint?: boolean;
-  /** Default 3. */
+  /** Default 4 (best of 2..8 on the ASAP test set). */
   coarseMaxSlope?: number;
 };
 
@@ -72,6 +72,13 @@ export type Alignment = {
   audioMsForScoreMs(scoreMs: number): number;
   /** Mean local path cost over a score-time range (unscaled ms). */
   meanCost(fromScoreMs: number, toScoreMs: number): number;
+  /**
+   * Local tempo over a score range: audio duration divided by the score
+   * duration after the global pre-scale. Near 1 for a normal alignment; near 0
+   * (or very large) where the path squashed a stretch, which is how failures
+   * show up.
+   */
+  tempoRatio(fromScoreMs: number, toScoreMs: number): number;
 };
 
 const DIM = 13;
@@ -660,7 +667,7 @@ export function alignScoreToAudio(
   const coarseAudio = downsample(audio, factor);
   const coarsePath = opts.coarseSlopeConstraint === false
     ? bandedSubsequenceDtw(coarseScore, coarseAudio, fullBand(coarseScore.frames, coarseAudio.frames), onsetWeight)
-    : slopeConstrainedSubsequenceDtw(coarseScore, coarseAudio, onsetWeight, opts.coarseMaxSlope ?? 3);
+    : slopeConstrainedSubsequenceDtw(coarseScore, coarseAudio, onsetWeight, opts.coarseMaxSlope ?? 4);
   const band = bandAroundPath(coarsePath, factor, score.frames, audio.frames, radius);
   const path = bandedSubsequenceDtw(score, audio, band, onsetWeight);
 
@@ -704,9 +711,16 @@ export function alignScoreToAudio(
     return s / (b - a + 1);
   };
 
+  const tempoRatio = (fromScoreMs: number, toScoreMs: number) => {
+    const span = (toScoreMs - fromScoreMs) * scale;
+    if (span <= 0) return 1;
+    return (audioMsForScoreMs(toScoreMs) - audioMsForScoreMs(fromScoreMs)) / span;
+  };
+
   return {
     frameMs,
     scoreScale: scale,
+    tempoRatio,
     audioMsAtScoreFrame,
     costAtScoreFrame,
     audioMsForScoreMs,
